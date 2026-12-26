@@ -171,13 +171,14 @@ class OutputSlotConfig:
 @dataclass
 class BridgeConfig:
     source_name: str = ""
-    source_kind: str = "loopback"  # "loopback" | "input"
+    source_kind: str = "loopback"  # "loopback" | "input" | "wifi"
     outputs: list[OutputSlotConfig] = field(
         default_factory=lambda: [
             OutputSlotConfig(id=0, enabled=True, device_name="", volume=1.0, delay_ms=0.0, muted=False),
             OutputSlotConfig(id=1, enabled=False, device_name="", volume=1.0, delay_ms=0.0, muted=False),
         ]
     )
+    profiles: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 class OutputStreamWorker:
@@ -316,10 +317,12 @@ class AudioBridgeEngine:
                 ]
                 while len(outputs) < 2:
                     outputs.append(OutputSlotConfig(id=len(outputs), enabled=False))
+                profiles = raw.get("profiles") if isinstance(raw.get("profiles"), dict) else {}
                 return BridgeConfig(
                     source_name=str(raw.get("source_name", "")),
                     source_kind=str(raw.get("source_kind", "loopback")),
                     outputs=outputs[:2],
+                    profiles=profiles,
                 )
             except Exception:
                 pass
@@ -595,8 +598,20 @@ class AudioBridgeEngine:
                         slot.enabled = bool(item["enabled"])
                         restart_needed = True
                     if "device_name" in item and str(item["device_name"]) != slot.device_name:
-                        slot.device_name = str(item["device_name"])
+                        new_dev = str(item["device_name"])
+                        slot.device_name = new_dev
                         restart_needed = True
+                        # Auto-restore saved sync profile when switching to a known earbud pair.
+                        prof = self._config.profiles.get(new_dev)
+                        if isinstance(prof, dict):
+                            if "volume" not in item and "volume" in prof:
+                                slot.volume = max(0.0, min(1.5, float(prof["volume"])))
+                            if "delay_ms" not in item and "delay_ms" in prof:
+                                slot.delay_ms = max(0.0, min(1000.0, float(prof["delay_ms"])))
+                            if "balance" not in item and "balance" in prof:
+                                slot.balance = max(-1.0, min(1.0, float(prof["balance"])))
+                            if "channel_mode" not in item and prof.get("channel_mode") in ("stereo", "mono", "left", "right"):
+                                slot.channel_mode = str(prof["channel_mode"])
                     if "volume" in item:
                         slot.volume = max(0.0, min(1.5, float(item["volume"])))
                     if "delay_ms" in item:
@@ -607,6 +622,13 @@ class AudioBridgeEngine:
                         slot.balance = max(-1.0, min(1.0, float(item["balance"])))
                     if "channel_mode" in item and str(item["channel_mode"]) in ("stereo", "mono", "left", "right"):
                         slot.channel_mode = str(item["channel_mode"])
+                    if slot.device_name:
+                        self._config.profiles[slot.device_name] = {
+                            "volume": slot.volume,
+                            "delay_ms": slot.delay_ms,
+                            "balance": slot.balance,
+                            "channel_mode": slot.channel_mode,
+                        }
                     if slot.id in self._workers:
                         self._workers[slot.id].update_params(
                             slot.volume,
@@ -723,6 +745,7 @@ class AudioBridgeEngine:
                 "source_level": round(min(1.0, self._src_level * 2.2), 3),
                 "source_sample_rate": self._src_rate if self._running else 0,
                 "wifi_rx": self._wifi_rx.get_state(),
+                "profile_count": len(self._config.profiles),
                 "outputs": outputs_state,
                 "devices": self._device_cache,
             }

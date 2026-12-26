@@ -171,9 +171,20 @@
     </div>
     <div class="pills">
       <span id="bridgeBadge" class="pill"><span class="dot"></span>Stopped</span>
-      <span id="lanPill" class="pill lan-btn" title="Open this URL on your phone to control delay & volume remotely">Phone Remote: loading…</span>
+      <span id="lanPill" class="pill lan-btn" title="Click to copy Phone Remote URL">Phone Remote: loading…</span>
+      <button id="qrBtn" class="sm" title="Show QR code for your phone">QR Code</button>
     </div>
   </header>
+
+  <div id="qrModal" style="display:none;position:fixed;inset:0;background:rgba(5,8,14,0.78);z-index:99;align-items:center;justify-content:center;padding:16px;">
+    <div class="card" style="max-width:340px;width:100%;align-items:center;text-align:center;">
+      <div class="card-title">Scan with Your Phone</div>
+      <div class="subtitle">Connect phone &amp; laptop to the same Wi-Fi</div>
+      <img id="qrImg" alt="Phone Remote QR Code" style="width:210px;height:210px;border-radius:12px;background:#eef2ff;padding:6px;" />
+      <div id="qrUrl" class="pill" style="font-size:12.5px;"></div>
+      <button id="qrCloseBtn" class="primary" style="width:100%;">Close</button>
+    </div>
+  </div>
 
   <!-- Step 1: Phone -> Laptop BT Audio Receiver -->
   <section class="card">
@@ -536,12 +547,12 @@ function renderAudio(audio) {
   const rx = audio.wifi_rx;
   if (running && audio.source_kind === "wifi") {
     el("srcMeta").textContent = rx?.receiving
-      ? `Wi-Fi live from ${rx.sender_ip} · ${(rx.sample_rate / 1000).toFixed(1)} kHz`
+      ? `Wi-Fi live from ${rx.sender_ip} · ${(rx.sample_rate / 1000).toFixed(1)} kHz · loss ${rx.loss_pct ?? 0}% (PLC ${rx.concealed_packets ?? 0})`
       : `Listening on UDP ${rx?.port || 8766}…`;
   } else {
     el("srcMeta").textContent = running
-      ? `${(audio.source_sample_rate / 1000).toFixed(1)} kHz · active`
-      : "Idle";
+      ? `${(audio.source_sample_rate / 1000).toFixed(1)} kHz · active${audio.profile_count ? ` · ${audio.profile_count} saved profile(s)` : ""}`
+      : `Idle${audio.profile_count ? ` · ${audio.profile_count} saved profile(s)` : ""}`;
   }
 
   if (audio.error) showError(audio.error);
@@ -779,6 +790,19 @@ el("btConnectBtn").addEventListener("click", async () => {
   if (res.bt) renderBt(res.bt);
 });
 el("btSettingsBtn").addEventListener("click", () => api("/api/bt/open-settings", { method: "POST" }));
+
+el("qrBtn").addEventListener("click", () => {
+  const url = appState?.lan_url || "";
+  el("qrUrl").textContent = url;
+  el("qrImg").src = `/api/qr.svg?t=${Date.now()}`;
+  el("qrModal").style.display = "flex";
+});
+el("qrCloseBtn").addEventListener("click", () => {
+  el("qrModal").style.display = "none";
+});
+el("qrModal").addEventListener("click", (e) => {
+  if (e.target === el("qrModal")) el("qrModal").style.display = "none";
+});
 
 el("wifiPickBtn").addEventListener("click", () => el("wifiFileInput").click());
 el("wifiFileInput").addEventListener("change", async (e) => {

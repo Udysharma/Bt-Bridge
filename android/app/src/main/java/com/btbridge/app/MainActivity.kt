@@ -27,10 +27,15 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var ipInput: EditText
+    private lateinit var findBtn: Button
     private lateinit var connectBtn: Button
     private lateinit var streamBtn: Button
     private lateinit var statusText: TextView
@@ -146,6 +151,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        findBtn = Button(this).apply {
+            text = "Find"
+            isAllCaps = false
+            setTextColor(Color.parseColor("#eef2ff"))
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            background = pillDrawable("#1b2232", "#3d4d70")
+            setPadding(dp(11), dp(8), dp(11), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6) }
+            setOnClickListener { autoDiscoverLaptop() }
+        }
+
         connectBtn = Button(this).apply {
             text = "Connect"
             isAllCaps = false
@@ -158,6 +178,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         ipRow.addView(ipInput)
+        ipRow.addView(findBtn)
         ipRow.addView(connectBtn)
 
         statusText = TextView(this).apply {
@@ -190,6 +211,52 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
 
         loadRemoteUi()
+        autoDiscoverLaptop(silentIfMissing = true)
+    }
+
+    private fun autoDiscoverLaptop(silentIfMissing: Boolean = false) {
+        if (!silentIfMissing) {
+            statusText.text = "Searching Wi-Fi for Bt-Bridge laptop…"
+        }
+        Thread {
+            var foundIp: String? = null
+            var foundName: String? = null
+            var sock: DatagramSocket? = null
+            try {
+                sock = DatagramSocket()
+                sock.broadcast = true
+                sock.soTimeout = 1400
+                val payload = "BTB_DISCOVER".toByteArray()
+                val dest = InetAddress.getByName("255.255.255.255")
+                sock.send(DatagramPacket(payload, payload.size, dest, 8767))
+                val buf = ByteArray(512)
+                val reply = DatagramPacket(buf, buf.size)
+                sock.receive(reply)
+                val text = String(reply.data, 0, reply.length)
+                val json = JSONObject(text)
+                if (json.optString("app") == "Bt-Bridge") {
+                    foundIp = reply.address.hostAddress
+                    foundName = json.optString("name", "Laptop")
+                }
+            } catch (_: Exception) {
+            } finally {
+                try { sock?.close() } catch (_: Exception) {}
+            }
+
+            runOnUiThread {
+                if (!foundIp.isNullOrEmpty()) {
+                    val prev = prefs.getString("laptop_ip", "")
+                    prefs.edit().putString("laptop_ip", foundIp).apply()
+                    ipInput.setText(foundIp)
+                    statusText.text = "Found $foundName at $foundIp!"
+                    if (!silentIfMissing || prev != foundIp) {
+                        webView.loadUrl("http://$foundIp:8765")
+                    }
+                } else if (!silentIfMissing) {
+                    statusText.text = "Laptop not found automatically. Enter the IP shown in Bt-Bridge."
+                }
+            }
+        }.start()
     }
 
     override fun onResume() {

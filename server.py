@@ -16,6 +16,7 @@ import webbrowser
 from audio_engine import AudioBridgeEngine
 from bt_receiver import BluetoothReceiverManager
 from paths import is_frozen, resource_path
+from wifi_audio_rx import WifiDiscoveryResponder
 from wifi_media import WifiMediaManager
 
 
@@ -26,6 +27,7 @@ ICON_PATH = resource_path("assets/bt_bridge.ico")
 engine = AudioBridgeEngine()
 bt_receiver = BluetoothReceiverManager()
 wifi_media = WifiMediaManager()
+wifi_discovery: WifiDiscoveryResponder | None = None
 
 
 def _safe_print(msg: str) -> None:
@@ -90,6 +92,8 @@ def cleanup() -> None:
     if _cleaned_up:
         return
     _cleaned_up = True
+    if wifi_discovery is not None:
+        wifi_discovery.stop()
     engine.stop()
     bt_receiver.disconnect()
     wifi_media.cleanup()
@@ -131,6 +135,25 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(html)))
             self.end_headers()
             self.wfile.write(html)
+            return
+
+        if path == "/api/qr.svg":
+            lan_url = f"http://{get_lan_ip()}:{ACTIVE_PORT}"
+            try:
+                import io
+                import segno
+                qr = segno.make(lan_url, error="m")
+                buf = io.BytesIO()
+                qr.save(buf, kind="svg", scale=6, border=2, dark="#0c0f16", light="#eef2ff")
+                svg = buf.getvalue()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(svg)))
+                self.end_headers()
+                self.wfile.write(svg)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
             return
 
         if path == "/api/state":
@@ -421,6 +444,9 @@ def main() -> None:
     lan_url = f"http://{lan_ip}:{ACTIVE_PORT}"
 
     server = ThreadingHTTPServer(("0.0.0.0", ACTIVE_PORT), BridgeHandler)
+    global wifi_discovery
+    wifi_discovery = WifiDiscoveryResponder(http_port=ACTIVE_PORT, udp_port=8766)
+    wifi_discovery.start()
     _safe_print("Bt-Bridge is running!")
     _safe_print(f"  Desktop UI: {local_url}")
     _safe_print(f"  Phone UI  : {lan_url}")
