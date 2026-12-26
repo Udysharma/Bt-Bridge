@@ -13,7 +13,7 @@ Native desktop app with zero browser redirects, real-time sync delay control, le
 [![License: MIT](https://img.shields.io/badge/License-MIT-5b8cff?style=flat-square)](LICENSE)
 [![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?style=flat-square&logo=python&logoColor=white)](requirements.txt)
 
-[**Download Installer (`Bt-Bridge-Setup.exe`)**](https://github.com/Udysharma/Bt-Bridge/releases/latest) · [**Portable `.exe`**](https://github.com/Udysharma/Bt-Bridge/releases/latest) · [**Report an Issue**](https://github.com/Udysharma/Bt-Bridge/issues)
+[**Download Windows Installer (`Bt-Bridge-Setup.exe`)**](https://github.com/Udysharma/Bt-Bridge/releases/latest) · [**Portable `.exe`**](https://github.com/Udysharma/Bt-Bridge/releases/latest) · [**Android App (`Bt-Bridge.apk`)**](https://github.com/Udysharma/Bt-Bridge/releases/latest) · [**Report an Issue**](https://github.com/Udysharma/Bt-Bridge/issues)
 
 </div>
 

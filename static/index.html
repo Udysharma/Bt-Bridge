@@ -245,6 +245,7 @@
     <div class="row">
       <div class="seg" role="group" aria-label="Source type">
         <button id="srcLoopbackBtn" class="active">System Audio (Loopback)</button>
+        <button id="srcWifiBtn">Wi-Fi App (UDP 8766)</button>
         <button id="srcInputBtn">Mic / Line-In</button>
       </div>
       <div class="grow">
@@ -494,18 +495,26 @@ function renderAudio(audio) {
   btn.className = running ? "danger" : "primary";
 
   el("srcLoopbackBtn").className = audio.source_kind === "loopback" ? "active" : "";
+  el("srcWifiBtn").className = audio.source_kind === "wifi" ? "active" : "";
   el("srcInputBtn").className = audio.source_kind === "input" ? "active" : "";
 
+  const srcSelect = el("sourceSelect");
   const devKey = JSON.stringify([audio.source_kind, audio.devices]);
   if (devKey !== lastDevicesKey) {
     lastDevicesKey = devKey;
-    const srcItems = audio.source_kind === "loopback" ? audio.devices.loopbacks : audio.devices.inputs;
-    populateSelect(
-      el("sourceSelect"),
-      srcItems || [],
-      audio.source_name,
-      (d) => `${d.name}${d.is_default ? " (Windows Default)" : ""} · ${(d.sample_rate / 1000).toFixed(1)} kHz`
-    );
+    if (audio.source_kind === "wifi") {
+      srcSelect.disabled = true;
+      srcSelect.innerHTML = `<option value="">Receiving live audio from Bt-Bridge Android App (UDP 8766)</option>`;
+    } else {
+      srcSelect.disabled = false;
+      const srcItems = audio.source_kind === "loopback" ? audio.devices.loopbacks : audio.devices.inputs;
+      populateSelect(
+        srcSelect,
+        srcItems || [],
+        audio.source_name,
+        (d) => `${d.name}${d.is_default ? " (Windows Default)" : ""} · ${(d.sample_rate / 1000).toFixed(1)} kHz`
+      );
+    }
     for (let i = 0; i < 2; i++) {
       const slot = audio.outputs[i];
       populateSelect(
@@ -516,7 +525,7 @@ function renderAudio(audio) {
       );
     }
   } else {
-    if (document.activeElement !== el("sourceSelect")) el("sourceSelect").value = audio.source_name;
+    if (audio.source_kind !== "wifi" && document.activeElement !== srcSelect) srcSelect.value = audio.source_name;
     for (let i = 0; i < 2; i++) {
       const sel = el(`outSelect${i}`);
       if (document.activeElement !== sel && audio.outputs[i]) sel.value = audio.outputs[i].device_name;
@@ -524,9 +533,16 @@ function renderAudio(audio) {
   }
 
   el("srcMeter").style.width = `${Math.round((audio.source_level || 0) * 100)}%`;
-  el("srcMeta").textContent = running
-    ? `${(audio.source_sample_rate / 1000).toFixed(1)} kHz · active`
-    : "Idle";
+  const rx = audio.wifi_rx;
+  if (running && audio.source_kind === "wifi") {
+    el("srcMeta").textContent = rx?.receiving
+      ? `Wi-Fi live from ${rx.sender_ip} · ${(rx.sample_rate / 1000).toFixed(1)} kHz`
+      : `Listening on UDP ${rx?.port || 8766}…`;
+  } else {
+    el("srcMeta").textContent = running
+      ? `${(audio.source_sample_rate / 1000).toFixed(1)} kHz · active`
+      : "Idle";
+  }
 
   if (audio.error) showError(audio.error);
 
@@ -714,6 +730,9 @@ buildOutputCards();
 
 el("srcLoopbackBtn").addEventListener("click", () => {
   debounceConfig("kind", { source_kind: "loopback" }, 10);
+});
+el("srcWifiBtn").addEventListener("click", () => {
+  debounceConfig("kind", { source_kind: "wifi" }, 10);
 });
 el("srcInputBtn").addEventListener("click", () => {
   debounceConfig("kind", { source_kind: "input" }, 10);

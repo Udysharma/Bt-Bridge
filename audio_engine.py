@@ -13,6 +13,7 @@ import numpy as np
 import pyaudiowpatch as pyaudio
 
 from paths import user_data_dir
+from wifi_audio_rx import WifiUdpAudioReceiver, UDP_PORT as WIFI_UDP_PORT
 
 
 CONFIG_PATH = user_data_dir() / "config.json"
@@ -291,6 +292,7 @@ class AudioBridgeEngine:
         self._workers: dict[int, OutputStreamWorker] = {}
         self._device_cache: dict[str, Any] = {"loopbacks": [], "inputs": [], "outputs": [], "default_output": ""}
         self._last_audio_ts = 0.0
+        self._wifi_rx = WifiUdpAudioReceiver(on_audio=self._on_wifi_pcm, port=WIFI_UDP_PORT)
         self.refresh_devices()
 
     def _load_config(self) -> BridgeConfig:
@@ -403,7 +405,7 @@ class AudioBridgeEngine:
                         self._device_cache["loopbacks"][0],
                     )
                     self._config.source_name = default_lb["name"]
-            else:
+            elif self._config.source_kind == "input":
                 if self._config.source_name not in input_names:
                     if self._device_cache["inputs"]:
                         self._config.source_name = self._device_cache["inputs"][0]["name"]
@@ -461,23 +463,39 @@ class AudioBridgeEngine:
             worker.push_audio(frames, self._src_rate, self._src_channels)
         return (None, pyaudio.paContinue)
 
+    def _on_wifi_pcm(self, frames: np.ndarray, sample_rate: int, channels: int) -> None:
+        if not self._running or self._config.source_kind != "wifi":
+            return
+        self._src_rate = sample_rate
+        self._src_channels = channels
+        rms = float(np.sqrt(np.mean(frames * frames))) if frames.size else 0.0
+        self._src_level = max(rms, self._src_level * 0.78)
+        self._last_audio_ts = time.monotonic()
+        for worker in list(self._workers.values()):
+            worker.push_audio(frames, sample_rate, channels)
+
     def start(self) -> dict[str, Any]:
         with self._lock:
             self.stop()
             self._error = None
             pa = pyaudio.PyAudio()
             try:
-                src_info = self._find_device_by_name(pa, self._config.source_name, self._config.source_kind)
-                if not src_info:
-                    raise RuntimeError(f"Source device not found: {self._config.source_name}. Click Refresh Devices.")
-
                 enabled_slots = [s for s in self._config.outputs if s.enabled and s.device_name]
                 if not enabled_slots:
                     raise RuntimeError("Enable at least one output earbud before starting the bridge.")
 
-                self._src_device_info = src_info
-                self._src_rate = int(round(src_info["defaultSampleRate"]))
-                self._src_channels = max(1, min(2, int(src_info["maxInputChannels"])))
+                src_info = None
+                if self._config.source_kind != "wifi":
+                    src_info = self._find_device_by_name(pa, self._config.source_name, self._config.source_kind)
+                    if not src_info:
+                        raise RuntimeError(f"Source device not found: {self._config.source_name}. Click Refresh Devices.")
+                    self._src_device_info = src_info
+                    self._src_rate = int(round(src_info["defaultSampleRate"]))
+                    self._src_channels = max(1, min(2, int(src_info["maxInputChannels"])))
+                else:
+                    self._src_device_info = None
+                    self._src_rate = 48000
+                    self._src_channels = 2
 
                 workers: dict[int, OutputStreamWorker] = {}
                 for slot in enabled_slots:
@@ -493,20 +511,27 @@ class AudioBridgeEngine:
                     w.start()
 
                 self._running = True
-                self._in_stream = pa.open(
-                    format=pyaudio.paFloat32,
-                    channels=self._src_channels,
-                    rate=self._src_rate,
-                    input=True,
-                    input_device_index=int(src_info["index"]),
-                    frames_per_buffer=512,
-                    stream_callback=self._input_callback,
-                )
-                self._in_stream.start_stream()
+                if self._config.source_kind == "wifi":
+                    rx_res = self._wifi_rx.start()
+                    if not rx_res.get("ok"):
+                        raise RuntimeError(f"Could not start Wi-Fi UDP audio receiver on port {WIFI_UDP_PORT}: {rx_res.get('error')}")
+                else:
+                    assert src_info is not None
+                    self._in_stream = pa.open(
+                        format=pyaudio.paFloat32,
+                        channels=self._src_channels,
+                        rate=self._src_rate,
+                        input=True,
+                        input_device_index=int(src_info["index"]),
+                        frames_per_buffer=512,
+                        stream_callback=self._input_callback,
+                    )
+                    self._in_stream.start_stream()
                 self._save_config()
                 return {"ok": True}
             except Exception as exc:
                 self._running = False
+                self._wifi_rx.stop()
                 for w in list(self._workers.values()):
                     w.close()
                 self._workers.clear()
@@ -527,6 +552,7 @@ class AudioBridgeEngine:
     def stop(self) -> dict[str, Any]:
         with self._lock:
             self._running = False
+            self._wifi_rx.stop()
             if self._in_stream is not None:
                 try:
                     if self._in_stream.is_active():
@@ -555,7 +581,7 @@ class AudioBridgeEngine:
                 restart_needed = True
             if "source_kind" in payload:
                 kind = str(payload["source_kind"])
-                if kind in ("loopback", "input") and kind != self._config.source_kind:
+                if kind in ("loopback", "input", "wifi") and kind != self._config.source_kind:
                     self._config.source_kind = kind
                     restart_needed = True
 
@@ -696,6 +722,7 @@ class AudioBridgeEngine:
                 "source_kind": self._config.source_kind,
                 "source_level": round(min(1.0, self._src_level * 2.2), 3),
                 "source_sample_rate": self._src_rate if self._running else 0,
+                "wifi_rx": self._wifi_rx.get_state(),
                 "outputs": outputs_state,
                 "devices": self._device_cache,
             }
