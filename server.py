@@ -64,7 +64,7 @@ def _is_existing_bridge(port: int) -> bool:
         with urlopen(f"http://127.0.0.1:{port}/api/state", timeout=0.8) as resp:
             if resp.status == 200:
                 data = json.loads(resp.read().decode("utf-8"))
-                return "audio" in data and "bt" in data
+                return "audio" in data and "bt" in data and "wifi" in data
     except Exception:
         pass
     return False
@@ -82,9 +82,14 @@ def _find_available_port(preferred: int) -> int:
 
 
 ACTIVE_PORT = DEFAULT_PORT
+_cleaned_up = False
 
 
 def cleanup() -> None:
+    global _cleaned_up
+    if _cleaned_up:
+        return
+    _cleaned_up = True
     engine.stop()
     bt_receiver.disconnect()
     wifi_media.cleanup()
@@ -266,15 +271,95 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.send_error(404, "Not found")
 
 
-def _run_with_tray(server: ThreadingHTTPServer, local_url: str, lan_url: str) -> None:
-    import pystray
+def _load_tray_image() -> Any:
     from PIL import Image
-
     if ICON_PATH.exists():
-        img = Image.open(ICON_PATH)
-    else:
-        from generate_icon import make_icon_image
-        img = make_icon_image(64)
+        return Image.open(ICON_PATH)
+    from generate_icon import make_icon_image
+    return make_icon_image(64)
+
+
+def _run_native_window(server: ThreadingHTTPServer, local_url: str, lan_url: str, use_tray: bool) -> None:
+    import webview
+
+    quitting = {"value": False}
+    tray_holder: dict[str, Any] = {"icon": None}
+
+    window = webview.create_window(
+        title="Bt-Bridge",
+        url=local_url,
+        width=920,
+        height=780,
+        min_size=(620, 540),
+        background_color="#0c0f16",
+        text_select=True,
+    )
+
+    def on_closing() -> bool:
+        # Hide to tray when tray is active so audio keeps playing seamlessly.
+        if use_tray and tray_holder["icon"] is not None and not quitting["value"]:
+            window.hide()
+            return False
+        return True
+
+    window.events.closing += on_closing
+
+    if use_tray:
+        try:
+            import pystray
+
+            def on_show(_icon: Any, _item: Any) -> None:
+                window.show()
+                try:
+                    window.restore()
+                except Exception:
+                    pass
+
+            def on_copy_lan(_icon: Any, _item: Any) -> None:
+                _copy_to_clipboard(lan_url)
+
+            def on_quit(icon: Any, _item: Any) -> None:
+                quitting["value"] = True
+                icon.stop()
+                try:
+                    window.destroy()
+                except Exception:
+                    pass
+                threading.Thread(target=server.shutdown, daemon=True).start()
+
+            menu = pystray.Menu(
+                pystray.MenuItem("Open Bt-Bridge", on_show, default=True),
+                pystray.MenuItem(f"Copy Phone URL ({lan_url})", on_copy_lan),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Quit", on_quit),
+            )
+            icon = pystray.Icon("Bt-Bridge", _load_tray_image(), "Bt-Bridge", menu)
+            tray_holder["icon"] = icon
+            threading.Thread(target=icon.run, daemon=True).start()
+        except Exception as exc:
+            _safe_print(f"Tray unavailable ({exc}); close button will exit app.")
+
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    try:
+        webview.start(icon=str(ICON_PATH) if ICON_PATH.exists() else None, gui="edgechromium")
+    finally:
+        quitting["value"] = True
+        if tray_holder["icon"] is not None:
+            try:
+                tray_holder["icon"].stop()
+            except Exception:
+                pass
+        try:
+            server.shutdown()
+        except Exception:
+            pass
+        cleanup()
+        server.server_close()
+
+
+def _run_headless_with_tray(server: ThreadingHTTPServer, local_url: str, lan_url: str) -> None:
+    import pystray
 
     def on_open(_icon: Any, _item: Any) -> None:
         webbrowser.open(local_url)
@@ -292,10 +377,9 @@ def _run_with_tray(server: ThreadingHTTPServer, local_url: str, lan_url: str) ->
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit", on_quit),
     )
-    tray = pystray.Icon("Bt-Bridge", img, f"Bt-Bridge ({local_url})", menu)
+    tray = pystray.Icon("Bt-Bridge", _load_tray_image(), f"Bt-Bridge ({local_url})", menu)
 
-    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
-    server_thread.start()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         tray.run()
     finally:
@@ -306,34 +390,54 @@ def _run_with_tray(server: ThreadingHTTPServer, local_url: str, lan_url: str) ->
 def main() -> None:
     global ACTIVE_PORT
     args = set(sys.argv[1:])
-    open_browser = "--no-browser" not in args
-    use_tray = ("--no-tray" not in args) and is_frozen()
-    if "--tray" in args:
-        use_tray = True
+    headless = ("--headless" in args) or ("--no-window" in args)
+    open_browser = ("--browser" in args) and ("--no-browser" not in args)
+    use_tray = "--no-tray" not in args
 
     if _is_existing_bridge(DEFAULT_PORT):
         if open_browser:
-            webbrowser.open(f"http://localhost:{DEFAULT_PORT}")
-        _safe_print(f"Bt-Bridge is already running at http://localhost:{DEFAULT_PORT}")
+            webbrowser.open(f"http://127.0.0.1:{DEFAULT_PORT}")
+        elif not headless:
+            try:
+                import webview
+                webview.create_window(
+                    title="Bt-Bridge",
+                    url=f"http://127.0.0.1:{DEFAULT_PORT}",
+                    width=920,
+                    height=780,
+                    min_size=(620, 540),
+                    background_color="#0c0f16",
+                )
+                webview.start(icon=str(ICON_PATH) if ICON_PATH.exists() else None, gui="edgechromium")
+                return
+            except Exception:
+                pass
+        _safe_print(f"Bt-Bridge is already running at http://127.0.0.1:{DEFAULT_PORT}")
         return
 
     ACTIVE_PORT = _find_available_port(DEFAULT_PORT)
     lan_ip = get_lan_ip()
-    local_url = f"http://localhost:{ACTIVE_PORT}"
+    local_url = f"http://127.0.0.1:{ACTIVE_PORT}"
     lan_url = f"http://{lan_ip}:{ACTIVE_PORT}"
 
     server = ThreadingHTTPServer(("0.0.0.0", ACTIVE_PORT), BridgeHandler)
     _safe_print("Bt-Bridge is running!")
-    _safe_print(f"  Laptop UI : {local_url}")
+    _safe_print(f"  Desktop UI: {local_url}")
     _safe_print(f"  Phone UI  : {lan_url}")
-    _safe_print("Press Ctrl+C to stop.")
+
+    if not headless:
+        try:
+            _run_native_window(server, local_url, lan_url, use_tray=use_tray)
+            return
+        except Exception as exc:
+            _safe_print(f"Native window unavailable ({exc}); falling back to server mode.")
 
     if open_browser:
         threading.Timer(0.35, lambda: webbrowser.open(local_url)).start()
 
-    if use_tray:
+    if use_tray and is_frozen():
         try:
-            _run_with_tray(server, local_url, lan_url)
+            _run_headless_with_tray(server, local_url, lan_url)
             return
         except Exception as exc:
             _safe_print(f"Tray unavailable ({exc}); running headless.")

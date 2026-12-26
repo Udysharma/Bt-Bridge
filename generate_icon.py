@@ -48,9 +48,11 @@ def main() -> None:
     out_dir = Path(__file__).resolve().parent / "assets"
     out_dir.mkdir(parents=True, exist_ok=True)
     ico_path = out_dir / "bt_bridge.ico"
+    png_path = out_dir / "bt_bridge.png"
     base = make_icon_image(256)
+    base.save(png_path, format="PNG")
     base.save(ico_path, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    print(f"Generated {ico_path}")
+    print(f"Generated {ico_path} and {png_path}")
 
 
 if __name__ == "__main__":
