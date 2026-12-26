@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bt-Bridge — Dual Earbud Audio Bridge</title>
+<style>
+  :root {
+    --bg: #0c0f16;
+    --surface: #141925;
+    --surface-2: #1b2232;
+    --border: #263047;
+    --text: #eef2ff;
+    --muted: #8b98b8;
+    --accent: #5b8cff;
+    --accent-hover: #729cff;
+    --green: #2dd4a0;
+    --amber: #f5b942;
+    --red: #f2636f;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: radial-gradient(circle at top right, #16203a 0%, var(--bg) 52%);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 20px 16px 48px;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 4px 2px 6px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 40px; height: 40px; border-radius: 12px;
+    background: linear-gradient(135deg, #5b8cff, #2dd4a0);
+    display: grid; place-items: center; font-weight: 800; color: #09111f; font-size: 16px;
+    box-shadow: 0 8px 24px rgba(91, 140, 255, 0.25);
+  }
+  h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+  .subtitle { font-size: 12.5px; color: var(--muted); }
+  .pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+  }
+  .pill.live { color: var(--green); border-color: rgba(45,212,160,0.4); background: rgba(45,212,160,0.08); }
+  .pill.warn { color: var(--amber); border-color: rgba(245,185,66,0.4); background: rgba(245,185,66,0.08); }
+  .pill.err { color: var(--red); border-color: rgba(242,99,111,0.4); background: rgba(242,99,111,0.08); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px; display: flex; flex-direction: column; gap: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .step-tag {
+    font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--accent); font-weight: 700; margin-bottom: 2px;
+  }
+  .card-title { font-size: 16px; font-weight: 700; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 190px; }
+  select, button {
+    font: inherit; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text);
+  }
+  select {
+    width: 100%; padding: 9px 11px; font-size: 13.5px; outline: none;
+  }
+  select:focus { border-color: var(--accent); }
+  button {
+    padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.06s ease;
+    white-space: nowrap;
+  }
+  button:hover { border-color: #3d4d70; background: #222b40; }
+  button:active { transform: translateY(1px); }
+  button.primary {
+    background: var(--accent); border-color: var(--accent); color: #071022;
+  }
+  button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button.danger {
+    background: rgba(242, 99, 111, 0.16); border-color: rgba(242, 99, 111, 0.45); color: #ff9ba3;
+  }
+  button.danger:hover { background: rgba(242, 99, 111, 0.25); }
+  button.sm { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
+  button.active {
+    background: rgba(91,140,255,0.2); border-color: var(--accent); color: #dce7ff;
+  }
+  .note {
+    font-size: 12.5px; color: var(--muted); background: rgba(255,255,255,0.03);
+    border: 1px dashed var(--border); border-radius: 10px; padding: 9px 12px;
+  }
+  .banner-err {
+    font-size: 13px; color: #ffafb6; background: rgba(242, 99, 111, 0.12);
+    border: 1px solid rgba(242, 99, 111, 0.35); border-radius: 10px; padding: 10px 12px;
+    display: none;
+  }
+  .banner-err.show { display: block; }
+  .meter {
+    height: 8px; border-radius: 999px; background: #0c111b; border: 1px solid #20293e;
+    overflow: hidden; width: 100%;
+  }
+  .meter-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--green) 0%, #7be05a 70%, var(--amber) 90%, var(--red) 100%);
+    transition: width 0.08s linear;
+  }
+  .outputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .out-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 15px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .out-card.disabled { opacity: 0.62; }
+  .out-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .out-label { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .meta { font-size: 11.5px; color: var(--muted); }
+  .control { display: flex; flex-direction: column; gap: 6px; }
+  .control-top { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--muted); }
+  .control-top strong { color: var(--text); font-variant-numeric: tabular-nums; }
+  input[type="range"] {
+    width: 100%; accent-color: var(--accent); cursor: pointer; height: 6px;
+  }
+  .switch { position: relative; display: inline-block; width: 42px; height: 24px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider-sw {
+    position: absolute; inset: 0; cursor: pointer; background: #263148;
+    border-radius: 999px; transition: background 0.16s;
+  }
+  .slider-sw::before {
+    content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px;
+    background: #fff; border-radius: 50%; transition: transform 0.16s;
+  }
+  .switch input:checked + .slider-sw { background: var(--green); }
+  .switch input:checked + .slider-sw::before { transform: translateX(18px); }
+  .seg { display: inline-flex; background: #0e131e; padding: 3px; border-radius: 10px; border: 1px solid var(--border); }
+  .seg button { border: none; background: transparent; padding: 5px 10px; font-size: 12px; color: var(--muted); }
+  .seg button.active { background: var(--surface-2); color: var(--text); }
+  .warn-inline {
+    font-size: 12px; color: var(--amber); background: rgba(245,185,66,0.1);
+    border: 1px solid rgba(245,185,66,0.32); border-radius: 8px; padding: 7px 10px;
+  }
+  details {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 13px 16px;
+  }
+  summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--text); }
+  details ul { margin-top: 10px; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
+  .lan-btn { cursor: pointer; text-decoration: none; }
+  .lan-btn:hover { border-color: var(--accent); color: var(--text); }
+  .nudge { display: flex; gap: 6px; flex-wrap: wrap; }
+  .small-status { font-size: 12.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">BT</div>
+      <div>
+        <h1>Bt-Bridge</h1>
+        <div class="subtitle">Use two different Bluetooth earbuds together through this laptop</div>
+      </div>
+    </div>
+    <div class="pills">
+      <span id="bridgeBadge" class="pill"><span class="dot"></span>Stopped</span>
+      <span id="lanPill" class="pill lan-btn" title="Open this URL on your phone to control delay & volume remotely">Phone Remote: loading…</span>
+    </div>
+  </header>
+
+  <!-- Step 1: Phone -> Laptop BT Audio Receiver -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="step-tag">Step 1 · Optional (If audio plays on your phone)</div>
+        <div class="card-title">Receive Phone Audio on This Laptop (Bluetooth)</div>
+      </div>
+      <span id="btBadge" class="pill"><span class="dot"></span>Idle</span>
+    </div>
+    <div class="row">
+      <div class="grow">
+        <select id="btDeviceSelect"><option value="">Click "Scan Phones" after pairing…</option></select>
+      </div>
+      <button id="btRefreshBtn">Scan Phones</button>
+      <button id="btConnectBtn" class="primary">Connect Phone</button>
+      <button id="btSettingsBtn">BT Settings</button>
+    </div>
+    <div id="btMessage" class="small-status">Pair your phone with this laptop first, then connect here so Spotify/YouTube/Reels on your phone play through the laptop.</div>
+  </section>
+
+  <!-- Step 1B: Phone -> Laptop over Wi-Fi (Zero Phone Bluetooth!) -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="step-tag">Better Option · Wi-Fi (Stops Bluetooth Dropouts!)</div>
+        <div class="card-title">Play Audio from Phone Over Wi-Fi (No Phone BT Needed)</div>
+      </div>
+      <span id="wifiBadge" class="pill"><span class="dot"></span>Ready</span>
+    </div>
+    <div class="row">
+      <input type="file" id="wifiFileInput" accept="audio/*,video/*" style="display:none;">
+      <button id="wifiPickBtn" class="primary">Send Song / Audio File</button>
+      <button id="wifiPlayPauseBtn">Play</button>
+      <button id="wifiRestartBtn">Restart</button>
+      <button id="wifiClearBtn">Clear</button>
+      <span id="wifiTrackName" class="small-status grow">No file loaded yet. Open the Phone Remote URL on your phone to send a song over Wi-Fi.</span>
+    </div>
+    <div class="control">
+      <div class="control-top">
+        <span id="wifiTimeNow">0:00</span>
+        <span id="wifiTimeTotal">0:00</span>
+      </div>
+      <input type="range" id="wifiSeek" min="0" max="100" step="0.1" value="0">
+    </div>
+    <audio id="wifiAudioEl" preload="auto" style="display:none;"></audio>
+    <div class="note">
+      <strong>Cuts Bluetooth from 3 streams → 2 streams:</strong> Keep <code>http://localhost:8765</code> open on this laptop so uploaded songs play straight into both earbuds — then click <strong>Disconnect</strong> on Phone Bluetooth above for drop-free audio. For live <strong>Spotify / YouTube / Reels</strong> over Wi-Fi, install free <strong>AudioRelay</strong> (Android + Windows) on 5 GHz Wi-Fi and disconnect phone Bluetooth.
+    </div>
+  </section>
+
+  <!-- Step 2: Laptop -> Both Earbuds Audio Bridge -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="step-tag">Step 2 · Audio Bridge</div>
+        <div class="card-title">Route Laptop Audio to Both Earbuds</div>
+      </div>
+      <div class="row">
+        <button id="refreshDevicesBtn">Refresh Devices</button>
+        <button id="resyncBtn" title="Clear and re-align both audio buffers immediately">Resync Buffers</button>
+        <button id="beepBtn">Play Sync Click</button>
+        <button id="startStopBtn" class="primary">Start Bridge</button>
+      </div>
+    </div>
+
+    <div id="audioError" class="banner-err"></div>
+
+    <div class="row">
+      <div class="seg" role="group" aria-label="Source type">
+        <button id="srcLoopbackBtn" class="active">System Audio (Loopback)</button>
+        <button id="srcInputBtn">Mic / Line-In</button>
+      </div>
+      <div class="grow">
+        <select id="sourceSelect"></select>
+      </div>
+    </div>
+
+    <div class="control">
+      <div class="control-top">
+        <span>Source Signal Level</span>
+        <strong id="srcMeta">Idle</strong>
+      </div>
+      <div class="meter"><div id="srcMeter" class="meter-fill"></div></div>
+    </div>
+
+    <div class="note">
+      <strong>Zero-echo setup:</strong> Set <strong>Earbud A</strong> as your Windows Default Output and pick it as the Source above. It plays automatically with zero delay. Enable <strong>Earbud B</strong> below, click <strong>Play Sync Click</strong>, and nudge its <strong>Sync Delay</strong> slider until both earbuds click together.
+    </div>
+
+    <div class="outputs" id="outputsGrid"></div>
+  </section>
+
+  <details>
+    <summary>Tips &amp; Troubleshooting (Read if earbuds are out of sync or choppy)</summary>
+    <ul>
+      <li><strong>Which earbud goes in Source?</strong> Always make the <em>slower</em> earbud (higher Bluetooth lag) your Windows Default Source, then add delay to the <em>faster</em> earbud below so both arrive at your ears at the exact same moment.</li>
+      <li><strong>Choppy audio when phone → laptop → 2 earbuds?</strong> A single laptop Bluetooth chip sending to 2 earbuds while also receiving from a phone runs 3 audio streams on one radio. If it stutters, play your music/video directly on the laptop instead so Bluetooth only carries 2 streams.</li>
+      <li><strong>Audio sounds muffled/mono?</strong> Pick the <code>Headphones (...)</code> device, not <code>Headset (...)</code> (Hands-Free Telephony).</li>
+      <li><strong>Want independent delay sliders for BOTH earbuds?</strong> Install free <em>VB-Cable</em>, set <code>CABLE Input</code> as Windows Default &amp; Source, and enable both earbuds in Output 1 and Output 2 below.</li>
+      <li><strong>Adjust delay from your phone:</strong> Open the <em>Phone Remote</em> URL shown in the top-right corner on your phone browser while connected to the same Wi-Fi/hotspot.</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+let appState = null;
+let lastDevicesKey = "";
+let pendingTimers = {};
+const isLaptopHost = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+let lastWifiMediaId = 0;
+let lastWifiCmdId = 0;
+let lastWifiReportTs = 0;
+
+function fmtTime(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function el(id) { return document.getElementById(id); }
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...opts,
+  });
+  return res.json();
+}
+
+function showError(msg) {
+  const box = el("audioError");
+  if (msg) {
+    box.textContent = msg;
+    box.classList.add("show");
+  } else {
+    box.textContent = "";
+    box.classList.remove("show");
+  }
+}
+
+function debounceConfig(key, payload, delay = 60) {
+  clearTimeout(pendingTimers[key]);
+  pendingTimers[key] = setTimeout(async () => {
+    const res = await api("/api/config", { method: "POST", body: JSON.stringify(payload) });
+    if (!res.ok) showError(res.error || "Failed to update config.");
+    else showError("");
+    if (res.audio) renderAudio(res.audio);
+  }, delay);
+}
+
+function buildOutputCards() {
+  const grid = el("outputsGrid");
+  grid.innerHTML = "";
+  const titles = ["Output 1 · Earbud Pair A", "Output 2 · Earbud Pair B"];
+  for (let i = 0; i < 2; i++) {
+    const card = document.createElement("div");
+    card.className = "out-card";
+    card.id = `outCard${i}`;
+    card.innerHTML = `
+      <div class="out-head">
+        <div class="out-label">${titles[i]}</div>
+        <div class="row" style="gap:8px;">
+          <button id="outTest${i}" class="sm" title="Send a test chime ONLY to this earbud pair">Test Pair</button>
+          <label class="switch" title="Enable/disable this output">
+            <input type="checkbox" id="outEnable${i}">
+            <span class="slider-sw"></span>
+          </label>
+        </div>
+      </div>
+      <select id="outSelect${i}"></select>
+      <div id="outWarn${i}" class="warn-inline" style="display:none;">
+        ⚠ Same device as Source! This would echo audio twice. Pick your other earbud here.
+      </div>
+      <div class="control">
+        <div class="control-top">
+          <span>Volume</span>
+          <div class="row" style="gap:6px;">
+            <strong id="outVolVal${i}">100%</strong>
+            <button id="outMute${i}" class="sm">Mute</button>
+          </div>
+        </div>
+        <input type="range" id="outVol${i}" min="0" max="150" step="1" value="100">
+      </div>
+      <div class="control">
+        <div class="control-top">
+          <span>Left / Right Balance</span>
+          <div class="row" style="gap:6px;">
+            <strong id="outBalVal${i}">Center</strong>
+            <select id="outMode${i}" style="width:auto;padding:3px 7px;font-size:11.5px;">
+              <option value="stereo">Stereo</option>
+              <option value="mono">Mono</option>
+              <option value="left">Left Only</option>
+              <option value="right">Right Only</option>
+            </select>
+          </div>
+        </div>
+        <input type="range" id="outBal${i}" min="-100" max="100" step="1" value="0">
+      </div>
+      <div class="control">
+        <div class="control-top">
+          <span>Sync Delay Offset (delay the FASTER pair)</span>
+          <strong id="outDelayVal${i}">0 ms</strong>
+        </div>
+        <input type="range" id="outDelay${i}" min="0" max="800" step="1" value="0">
+        <div class="nudge">
+          <button class="sm" data-nudge="${i}:-20">-20</button>
+          <button class="sm" data-nudge="${i}:-5">-5</button>
+          <button class="sm" data-nudge="${i}:5">+5</button>
+          <button class="sm" data-nudge="${i}:20">+20</button>
+          <button class="sm" data-preset="${i}:0">0</button>
+          <button class="sm" data-preset="${i}:60">60</button>
+          <button class="sm" data-preset="${i}:120">120</button>
+          <button class="sm" data-preset="${i}:180">180</button>
+        </div>
+      </div>
+      <div class="control">
+        <div class="control-top">
+          <span>Output Level</span>
+          <span class="meta" id="outMeta${i}">Off</span>
+        </div>
+        <div class="meter"><div id="outMeter${i}" class="meter-fill"></div></div>
+      </div>
+    `;
+    grid.appendChild(card);
+
+    el(`outTest${i}`).addEventListener("click", () => {
+      api("/api/beep", { method: "POST", body: JSON.stringify({ slot_id: i }) });
+    });
+    el(`outEnable${i}`).addEventListener("change", (e) => {
+      debounceConfig(`en${i}`, { outputs: [{ id: i, enabled: e.target.checked }] }, 10);
+    });
+    el(`outSelect${i}`).addEventListener("change", (e) => {
+      debounceConfig(`dev${i}`, { outputs: [{ id: i, device_name: e.target.value }] }, 10);
+    });
+    el(`outVol${i}`).addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      el(`outVolVal${i}`).textContent = `${v}%`;
+      debounceConfig(`vol${i}`, { outputs: [{ id: i, volume: v / 100 }] }, 40);
+    });
+    el(`outBal${i}`).addEventListener("input", (e) => {
+      const b = Number(e.target.value);
+      el(`outBalVal${i}`).textContent = b === 0 ? "Center" : (b < 0 ? `L ${-b}%` : `R ${b}%`);
+      debounceConfig(`bal${i}`, { outputs: [{ id: i, balance: b / 100 }] }, 40);
+    });
+    el(`outBal${i}`).addEventListener("dblclick", () => {
+      el(`outBal${i}`).value = "0";
+      el(`outBalVal${i}`).textContent = "Center";
+      debounceConfig(`bal${i}`, { outputs: [{ id: i, balance: 0 }] }, 10);
+    });
+    el(`outMode${i}`).addEventListener("change", (e) => {
+      debounceConfig(`mode${i}`, { outputs: [{ id: i, channel_mode: e.target.value }] }, 10);
+    });
+    el(`outDelay${i}`).addEventListener("input", (e) => {
+      const d = Number(e.target.value);
+      el(`outDelayVal${i}`).textContent = `${d} ms`;
+      debounceConfig(`del${i}`, { outputs: [{ id: i, delay_ms: d }] }, 40);
+    });
+    el(`outMute${i}`).addEventListener("click", () => {
+      const slot = appState?.audio?.outputs?.find(o => o.id === i);
+      const next = !(slot?.muted);
+      debounceConfig(`mute${i}`, { outputs: [{ id: i, muted: next }] }, 10);
+    });
+  }
+
+  grid.querySelectorAll("[data-nudge]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const [idStr, deltaStr] = btn.dataset.nudge.split(":");
+      const i = Number(idStr);
+      const slider = el(`outDelay${i}`);
+      const next = Math.max(0, Math.min(800, Number(slider.value) + Number(deltaStr)));
+      slider.value = String(next);
+      el(`outDelayVal${i}`).textContent = `${next} ms`;
+      debounceConfig(`del${i}`, { outputs: [{ id: i, delay_ms: next }] }, 10);
+    });
+  });
+
+  grid.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const [idStr, valStr] = btn.dataset.preset.split(":");
+      const i = Number(idStr);
+      const next = Number(valStr);
+      el(`outDelay${i}`).value = String(next);
+      el(`outDelayVal${i}`).textContent = `${next} ms`;
+      debounceConfig(`del${i}`, { outputs: [{ id: i, delay_ms: next }] }, 10);
+    });
+  });
+}
+
+function populateSelect(selectEl, items, selectedValue, labelFn) {
+  const prev = selectEl.value;
+  selectEl.innerHTML = "";
+  if (!items.length) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "No devices found — turn on earbuds & Refresh";
+    selectEl.appendChild(opt);
+    return;
+  }
+  for (const item of items) {
+    const opt = document.createElement("option");
+    opt.value = item.name;
+    opt.textContent = labelFn(item);
+    selectEl.appendChild(opt);
+  }
+  if (items.some(x => x.name === selectedValue)) selectEl.value = selectedValue;
+  else if (items.some(x => x.name === prev)) selectEl.value = prev;
+}
+
+function renderAudio(audio) {
+  const running = audio.running;
+  const badge = el("bridgeBadge");
+  badge.className = "pill" + (running ? " live" : audio.error ? " err" : "");
+  badge.innerHTML = `<span class="dot"></span>${running ? "Bridging Live" : "Stopped"}`;
+
+  const btn = el("startStopBtn");
+  btn.textContent = running ? "Stop Bridge" : "Start Bridge";
+  btn.className = running ? "danger" : "primary";
+
+  el("srcLoopbackBtn").className = audio.source_kind === "loopback" ? "active" : "";
+  el("srcInputBtn").className = audio.source_kind === "input" ? "active" : "";
+
+  const devKey = JSON.stringify([audio.source_kind, audio.devices]);
+  if (devKey !== lastDevicesKey) {
+    lastDevicesKey = devKey;
+    const srcItems = audio.source_kind === "loopback" ? audio.devices.loopbacks : audio.devices.inputs;
+    populateSelect(
+      el("sourceSelect"),
+      srcItems || [],
+      audio.source_name,
+      (d) => `${d.name}${d.is_default ? " (Windows Default)" : ""} · ${(d.sample_rate / 1000).toFixed(1)} kHz`
+    );
+    for (let i = 0; i < 2; i++) {
+      const slot = audio.outputs[i];
+      populateSelect(
+        el(`outSelect${i}`),
+        audio.devices.outputs || [],
+        slot?.device_name || "",
+        (d) => `${d.name}${d.is_default ? " (Default)" : ""} · ${(d.sample_rate / 1000).toFixed(1)} kHz`
+      );
+    }
+  } else {
+    if (document.activeElement !== el("sourceSelect")) el("sourceSelect").value = audio.source_name;
+    for (let i = 0; i < 2; i++) {
+      const sel = el(`outSelect${i}`);
+      if (document.activeElement !== sel && audio.outputs[i]) sel.value = audio.outputs[i].device_name;
+    }
+  }
+
+  el("srcMeter").style.width = `${Math.round((audio.source_level || 0) * 100)}%`;
+  el("srcMeta").textContent = running
+    ? `${(audio.source_sample_rate / 1000).toFixed(1)} kHz · active`
+    : "Idle";
+
+  if (audio.error) showError(audio.error);
+
+  for (let i = 0; i < 2; i++) {
+    const slot = audio.outputs[i];
+    if (!slot) continue;
+    el(`outCard${i}`).className = "out-card" + (slot.enabled ? "" : " disabled");
+    el(`outEnable${i}`).checked = slot.enabled;
+    el(`outWarn${i}`).style.display = slot.enabled && slot.same_as_source ? "block" : "none";
+
+    const volSlider = el(`outVol${i}`);
+    if (document.activeElement !== volSlider) {
+      volSlider.value = String(Math.round(slot.volume * 100));
+      el(`outVolVal${i}`).textContent = `${Math.round(slot.volume * 100)}%`;
+    }
+    const muteBtn = el(`outMute${i}`);
+    muteBtn.textContent = slot.muted ? "Unmute" : "Mute";
+    muteBtn.className = "sm" + (slot.muted ? " danger" : "");
+
+    const delSlider = el(`outDelay${i}`);
+    if (document.activeElement !== delSlider) {
+      delSlider.value = String(Math.round(slot.delay_ms));
+      el(`outDelayVal${i}`).textContent = `${Math.round(slot.delay_ms)} ms`;
+    }
+    const balSlider = el(`outBal${i}`);
+    if (document.activeElement !== balSlider) {
+      const bPct = Math.round((slot.balance || 0) * 100);
+      balSlider.value = String(bPct);
+      el(`outBalVal${i}`).textContent = bPct === 0 ? "Center" : (bPct < 0 ? `L ${-bPct}%` : `R ${bPct}%`);
+    }
+    const modeSel = el(`outMode${i}`);
+    if (document.activeElement !== modeSel && slot.channel_mode) {
+      modeSel.value = slot.channel_mode;
+    }
+    el(`outMeter${i}`).style.width = `${Math.round((slot.level || 0) * 100)}%`;
+    el(`outMeta${i}`).textContent = slot.active
+      ? `Buf ${slot.buffered_ms.toFixed(0)} ms · ${(slot.sample_rate / 1000).toFixed(1)} kHz`
+      : slot.enabled ? "Ready" : "Off";
+  }
+}
+
+function renderBt(bt) {
+  const badge = el("btBadge");
+  const st = bt.state || "idle";
+  const cls = st === "connected" ? " live" : st === "connecting" ? " warn" : st === "error" ? " err" : "";
+  const labels = {
+    idle: "Idle",
+    connecting: "Connecting…",
+    connected: "Connected",
+    disconnected: "Disconnected",
+    error: "Error",
+  };
+  badge.className = "pill" + cls;
+  badge.innerHTML = `<span class="dot"></span>${labels[st] || st}`;
+  el("btMessage").textContent = bt.message || "";
+
+  const btn = el("btConnectBtn");
+  const active = st === "connected" || st === "connecting";
+  btn.textContent = active ? "Disconnect" : "Connect Phone";
+  btn.className = active ? "danger" : "primary";
+
+  const sel = el("btDeviceSelect");
+  const devs = bt.devices || [];
+  if (devs.length && sel.options.length !== devs.length) {
+    sel.innerHTML = "";
+    for (const d of devs) {
+      const opt = document.createElement("option");
+      opt.value = d.id;
+      opt.textContent = d.name;
+      sel.appendChild(opt);
+    }
+    if (bt.device_id) sel.value = bt.device_id;
+  }
+}
+
+async function pollState() {
+  try {
+    const data = await api("/api/state");
+    appState = data;
+    renderAudio(data.audio);
+    renderBt(data.bt);
+    if (data.wifi) renderWifi(data.wifi);
+    const lan = el("lanPill");
+    lan.textContent = `Phone Remote: ${data.lan_url}`;
+    lan.onclick = () => navigator.clipboard?.writeText(data.lan_url).then(() => {
+      lan.textContent = `Copied ${data.lan_url}`;
+      setTimeout(() => { lan.textContent = `Phone Remote: ${data.lan_url}`; }, 1500);
+    });
+  } catch (err) {
+    showError("Lost connection to Bt-Bridge server. Is run.bat still open?");
+  }
+}
+
+function renderWifi(wifi) {
+  const badge = el("wifiBadge");
+  const audioEl = el("wifiAudioEl");
+  const has = !!wifi.has_media;
+  badge.className = "pill" + (has && wifi.playing ? " live" : has ? " warn" : "");
+  badge.innerHTML = `<span class="dot"></span>${has ? (wifi.playing ? "Playing (Wi-Fi)" : "Paused") : "Ready"}`;
+  el("wifiTrackName").textContent = has
+    ? `${wifi.title}${isLaptopHost ? "" : " (playing on laptop)"}`
+    : "No file loaded yet. Pick an audio/video file from your phone or laptop.";
+  el("wifiPlayPauseBtn").textContent = wifi.playing ? "Pause" : "Play";
+
+  if (isLaptopHost) {
+    if (wifi.media_id !== lastWifiMediaId) {
+      lastWifiMediaId = wifi.media_id;
+      if (has) {
+        audioEl.src = `/api/wifi/media?id=${wifi.media_id}`;
+        audioEl.load();
+      } else {
+        audioEl.pause();
+        audioEl.removeAttribute("src");
+        audioEl.load();
+      }
+    }
+    if (wifi.command_id !== lastWifiCmdId) {
+      lastWifiCmdId = wifi.command_id;
+      if (wifi.command === "play" && has) audioEl.play().catch(() => {});
+      else if (wifi.command === "pause") audioEl.pause();
+      else if (wifi.command === "restart" && has) {
+        audioEl.currentTime = 0;
+        audioEl.play().catch(() => {});
+      } else if (wifi.command === "seek" && has) {
+        audioEl.currentTime = Number(wifi.command_value || 0);
+      } else if (wifi.command === "clear") {
+        audioEl.pause();
+        audioEl.removeAttribute("src");
+        audioEl.load();
+      }
+    }
+    const now = performance.now();
+    if (has && now - lastWifiReportTs > 450) {
+      lastWifiReportTs = now;
+      api("/api/wifi/report", {
+        method: "POST",
+        body: JSON.stringify({
+          playing: !audioEl.paused && !audioEl.ended,
+          current_time: audioEl.currentTime || 0,
+          duration: Number.isFinite(audioEl.duration) ? audioEl.duration : 0,
+        }),
+      }).catch(() => {});
+    }
+  }
+
+  const cur = isLaptopHost && has ? (audioEl.currentTime || 0) : (wifi.current_time || 0);
+  const dur = isLaptopHost && has && Number.isFinite(audioEl.duration) ? audioEl.duration : (wifi.duration || 0);
+  el("wifiTimeNow").textContent = fmtTime(cur);
+  el("wifiTimeTotal").textContent = fmtTime(dur);
+  const seek = el("wifiSeek");
+  if (document.activeElement !== seek) {
+    seek.max = String(dur > 0 ? dur : 100);
+    seek.value = String(dur > 0 ? Math.min(cur, dur) : 0);
+  }
+}
+
+async function scanPhones() {
+  el("btMessage").textContent = "Scanning paired Bluetooth audio devices…";
+  const res = await api("/api/bt/devices");
+  const sel = el("btDeviceSelect");
+  sel.innerHTML = "";
+  if (!res.ok) {
+    el("btMessage").textContent = res.error || "Could not scan Bluetooth devices.";
+    return;
+  }
+  const devs = res.devices || [];
+  if (!devs.length) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "No paired phones found (turn BT ON & pair phone)";
+    sel.appendChild(opt);
+    el("btMessage").textContent = "No paired Bluetooth source devices found. Turn on Bluetooth, click BT Settings, and pair your phone.";
+    return;
+  }
+  for (const d of devs) {
+    const opt = document.createElement("option");
+    opt.value = d.id;
+    opt.textContent = d.name;
+    sel.appendChild(opt);
+  }
+  el("btMessage").textContent = `Found ${devs.length} device(s). Select your phone and click Connect Phone.`;
+}
+
+buildOutputCards();
+
+el("srcLoopbackBtn").addEventListener("click", () => {
+  debounceConfig("kind", { source_kind: "loopback" }, 10);
+});
+el("srcInputBtn").addEventListener("click", () => {
+  debounceConfig("kind", { source_kind: "input" }, 10);
+});
+el("sourceSelect").addEventListener("change", (e) => {
+  debounceConfig("src", { source_name: e.target.value }, 10);
+});
+el("refreshDevicesBtn").addEventListener("click", async () => {
+  const res = await api("/api/devices");
+  if (res.audio) {
+    lastDevicesKey = "";
+    renderAudio(res.audio);
+  }
+});
+el("startStopBtn").addEventListener("click", async () => {
+  const running = appState?.audio?.running;
+  const res = await api(running ? "/api/stop" : "/api/start", { method: "POST" });
+  if (!res.ok) showError(res.error || "Could not start bridge.");
+  else showError("");
+  if (res.audio) renderAudio(res.audio);
+});
+el("resyncBtn").addEventListener("click", async () => {
+  const res = await api("/api/resync", { method: "POST" });
+  if (!res.ok) showError(res.error || "Could not resync.");
+  else showError("");
+});
+el("beepBtn").addEventListener("click", () => api("/api/beep", { method: "POST" }));
+
+el("btRefreshBtn").addEventListener("click", scanPhones);
+el("btConnectBtn").addEventListener("click", async () => {
+  const st = appState?.bt?.state;
+  if (st === "connected" || st === "connecting") {
+    const res = await api("/api/bt/disconnect", { method: "POST" });
+    if (res.bt) renderBt(res.bt);
+    return;
+  }
+  const id = el("btDeviceSelect").value;
+  if (!id) {
+    el("btMessage").textContent = "Click Scan Phones first and select your phone.";
+    return;
+  }
+  const res = await api("/api/bt/connect", { method: "POST", body: JSON.stringify({ device_id: id }) });
+  if (!res.ok) el("btMessage").textContent = res.error || "Failed to connect.";
+  if (res.bt) renderBt(res.bt);
+});
+el("btSettingsBtn").addEventListener("click", () => api("/api/bt/open-settings", { method: "POST" }));
+
+el("wifiPickBtn").addEventListener("click", () => el("wifiFileInput").click());
+el("wifiFileInput").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  el("wifiTrackName").textContent = `Sending "${file.name}" over Wi-Fi…`;
+  try {
+    const res = await fetch("/api/wifi/upload", {
+      method: "POST",
+      headers: { "X-Filename": encodeURIComponent(file.name) },
+      body: file,
+    });
+    const data = await res.json();
+    if (!data.ok) el("wifiTrackName").textContent = data.error || "Upload failed.";
+    else if (data.wifi) renderWifi(data.wifi);
+  } catch (err) {
+    el("wifiTrackName").textContent = "Upload failed — check Wi-Fi connection.";
+  }
+  e.target.value = "";
+});
+el("wifiPlayPauseBtn").addEventListener("click", async () => {
+  const playing = appState?.wifi?.playing;
+  const res = await api("/api/wifi/control", {
+    method: "POST",
+    body: JSON.stringify({ action: playing ? "pause" : "play" }),
+  });
+  if (res.wifi) renderWifi(res.wifi);
+});
+el("wifiRestartBtn").addEventListener("click", async () => {
+  const res = await api("/api/wifi/control", { method: "POST", body: JSON.stringify({ action: "restart" }) });
+  if (res.wifi) renderWifi(res.wifi);
+});
+el("wifiClearBtn").addEventListener("click", async () => {
+  const res = await api("/api/wifi/control", { method: "POST", body: JSON.stringify({ action: "clear" }) });
+  if (res.wifi) renderWifi(res.wifi);
+});
+el("wifiSeek").addEventListener("change", async (e) => {
+  const res = await api("/api/wifi/control", {
+    method: "POST",
+    body: JSON.stringify({ action: "seek", value: Number(e.target.value) }),
+  });
+  if (res.wifi) renderWifi(res.wifi);
+});
+
+pollState();
+scanPhones();
+setInterval(pollState, 180);
+</script>
+</body>
+</html>
